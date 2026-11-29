@@ -45,6 +45,11 @@ class Game:
 
             self.game_state_manager.handle_input(events)
 
+            # Move time forward. dt = real seconds since last frame, capped so the
+            # game doesn't jump ahead if the window freezes (e.g. while being dragged)
+            dt = min(clock.get_time() / 1000, 0.1)
+            self.game_state_manager.update(dt)
+
             # Render the current screen
             self.game_state_manager.render()
 

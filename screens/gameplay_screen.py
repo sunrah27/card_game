@@ -1,118 +1,117 @@
 import pygame
-from logic.card import WitchCard, EnemyCard
-from logic.ability import witch_abilities, enemy_abilities
-from logic.stack import Stack
+from logic.board import Board
+from logic.clock import GameClock
+from logic.card_library import create_card
 from ui.ui_manager import Button
 from ui.render import Render
 from config import *
 
+
 class GameplayScreen:
+    """
+    Glue between the player, the game logic and the renderer.
+
+        handle_input(events)  -> turns mouse/keyboard events into Board / Clock calls
+        update(dt)            -> moves time forward (Clock), then the world (Board)
+        render()              -> asks Render to draw the Board and HUD
+
+    No game rules live here and no card drawing code lives here.
+    """
+    BANNER_TIME = 2.5   # seconds a banner message stays on screen
+
     def __init__(self, screen, game_state_manager):
         self.screen = screen
         self.game_state_manager = game_state_manager
 
-        # Buttons
-        self.add_card_button = Button("Add Card", 0, SCREEN_HEIGHT-100, 150, 100, self.add_card,bg_normal=(255,0,0,255), bg_hover=(150,0,0,255), bg_pressed=(150,0,0,255))
+        self.board = Board()
+        self.clock = GameClock()
+        self.renderer = Render(self.screen)
 
-        self.renderer = Render(self.screen, None)
-        self.stacks = []
-        self.dragging_stack = None
-        # self.dragging_card_offset = (0, 0)
-        self.SNAP_DISTANCE = 100
+        # Things that happen at certain times of day
+        self.clock.on("witching_hour", self.on_witching_hour)
+        self.clock.on("new_day", self.on_new_day)
+
+        # UI
+        self.add_card_button = Button("Add Card", 0, SCREEN_HEIGHT - 100, 150, 100, self.add_card,
+                                      bg_normal=(255, 0, 0, 255), bg_hover=(150, 0, 0, 255), bg_pressed=(150, 0, 0, 255))
+        self.board.blocked_areas.append(tuple(self.add_card_button.rect))
+        self.banner_text = None
+        self.banner_timer = 0.0
+
         self.setup_game()
-    
+
     def setup_game(self):
-        # Create instances of cards
-        witch1 = WitchCard("Fire Witch", "A fiery sorceress.", "Hot-headed and fearless.", "witch.png", (237, 81, 185), -1, 4, 1,  "Witch", 1, witch_abilities)
-        witch2 = WitchCard("Ninja", "A sneaky ninja.", "Quiet and stealthy, hides in the shadows.", "ninja.png", (237, 181, 185), -1, 2, 2, "Witch", 1, witch_abilities)
-        witch3 = WitchCard("Worker", "A hard worker.", "A busy body always building something.", "boy.png", (50, 50, 250), -1, 1, 4, "Witch", 1, witch_abilities)
+        self.board.add_stack(100, 100, [create_card("fire_witch")])
+        self.board.add_stack(300, 100, [create_card("ninja")])
+        self.board.add_stack(500, 100, [create_card("worker")])
+        self.board.add_stack(800, 100, [create_card("forest")])
+        self.board.add_stack(1000, 100, [create_card("forest")])
+        self.show_banner(f"Day {self.clock.day}")
 
-        enemy = EnemyCard("Zombie", "A sneaky zombie.", "Smelly and green.", "zombine.png", (216, 57, 71), -1, 2, 1, "Enemy", 1, enemy_abilities)
+    # ---------- Timed events ----------
+    def on_witching_hour(self, day):
+        self.show_banner("The Witching Hour")
+        for _ in range(day):                         # one more zombie each night
+            self.board.spawn_card(create_card("zombie"))
 
-        # Create stack
-        self.stacks.extend([
-            Stack(100, 100, [witch1, witch2, witch3]),
-            Stack(300, 100, [enemy]),
-            Stack(500, 100, [witch1, witch2, witch3]),
-            Stack(5, 480, [witch1])
-        ])
+    def on_new_day(self, day):
+        self.show_banner(f"Day {day}")
 
-    
-    def render(self):
-        # Clear screen
-        self.screen.fill(BG_COLOUR)
+    def show_banner(self, text):
+        self.banner_text = text
+        self.banner_timer = self.BANNER_TIME
 
-        # Draw buttons
-        self.add_card_button.render(self.screen)
-
-        for stack in self.stacks:
-            self.renderer.draw_stack(stack)
-
+    # ---------- Input ----------
     def handle_input(self, events):
         self.add_card_button.update()
 
         for event in events:
-            if event.type == pygame.QUIT:
-                pygame.quit()
-                exit()
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if not self.add_card_button.is_clicked(event.pos):
+                    self.board.pick_up(event.pos)
 
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                mouse_pos = pygame.mouse.get_pos()
+            elif event.type == pygame.MOUSEMOTION:
+                self.board.drag_to(event.pos)
 
-                for stack in reversed(self.stacks):
-                    index = stack.get_clicked_card_index(mouse_pos)
-                    if index != -1:
-                        self.dragging_stack = stack.split(index)
-                        if self.dragging_stack:
-                            self.drag_offset = (
-                                mouse_pos[0] - self.dragging_stack.x,
-                                mouse_pos[1] - self.dragging_stack.y
-                            )
-                            self.stacks.append(self.dragging_stack)
-                        break
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                self.board.drop()
 
-            elif event.type == pygame.MOUSEMOTION and self.dragging_stack:
-                mouse_pos = pygame.mouse.get_pos()
-                self.dragging_stack.update_position(mouse_pos, self.drag_offset)
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_SPACE:
+                    self.clock.toggle_pause()
+                elif event.key == pygame.K_1:
+                    self.clock.set_speed(GAME_SPEEDS[0])
+                elif event.key == pygame.K_2:
+                    self.clock.set_speed(GAME_SPEEDS[1])
+                elif event.key == pygame.K_3:
+                    self.clock.set_speed(GAME_SPEEDS[2])
 
-            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1 and self.dragging_stack:
-                closest_stack = None
-                min_distance = float('inf')
+    # ---------- Update ----------
+    def update(self, dt):
+        """dt = real seconds since the last frame."""
+        game_dt = self.clock.update(dt)
+        self.board.update(game_dt)
 
-                for stack in self.stacks:
-                    if stack == self.dragging_stack or not stack.cards:
-                        continue
+        if self.banner_timer > 0:
+            self.banner_timer -= dt
 
-                    dx = self.dragging_stack.x - stack.x
-                    dy = self.dragging_stack.y - (stack.y + len(stack.cards) * 30)
-                    distance = (dx ** 2 + dy ** 2) ** 0.5
+    # ---------- Render ----------
+    def render(self):
+        self.renderer.draw_board(self.board, self.clock)
+        self.renderer.draw_hud(self.clock)
+        self.add_card_button.render(self.screen)
 
-                    if distance < self.SNAP_DISTANCE and distance < min_distance:
-                        min_distance = distance
-                        closest_stack = stack
+        if self.banner_timer > 0 and self.banner_text:
+            fade = min(1.0, self.banner_timer / 0.5)      # fade out in the last half second
+            self.renderer.draw_banner(self.banner_text, int(255 * fade))
 
-                if closest_stack:
-                    for card in self.dragging_stack.cards:
-                        closest_stack.add_card(card)
-                    self.stacks.remove(self.dragging_stack)
-                else:
-                    # Optionally snap back or create new stack if desired
-                    pass
-
-                self.dragging_stack = None
-
-        self.stacks[:] = [stack for stack in self.stacks if stack.cards]
-    
+    # ---------- Buttons ----------
     def add_card(self):
         new_x = 5
-        new_y = SCREEN_HEIGHT-100-10-210
+        new_y = SCREEN_HEIGHT - 100 - 10 - CARD_HEIGHT
 
-        witch1 = WitchCard("Fire Witch", "A fiery sorceress.", "Hot-headed and fearless.", "witch.png", (237, 81, 185), -1, 4, 1, "Witch", 1, witch_abilities)
-
-        for stack in self.stacks:
-            if stack.x == new_x and stack.y == new_y:
-                stack.add_card(witch1)
-                break
+        stack = self.board.stack_at(new_x, new_y)
+        if stack:
+            stack.add_card(create_card("fire_witch"))
         else:
-            new_stack = Stack(new_x, new_y, [witch1])
-            self.stacks.append(new_stack)
+            self.board.add_stack(new_x, new_y, [create_card("fire_witch")])

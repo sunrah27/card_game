@@ -1,112 +1,209 @@
+import os
 import pygame
-from logic.card import Card
+from config import *
+
+
+ASSET_DIR = os.path.join(os.path.dirname(__file__), "..", "assets")
+
 
 class Render:
-    _sprite_cache = {}
-    def __init__(self, screen, button) -> None:
+    """
+    Draws the game. It only READS game objects (Board, Stack, Card, GameClock)
+    and never changes them, so all game rules stay in logic/.
+
+    Rule of thumb:
+        logic/  decides WHAT is happening  (positions, stats, timers)
+        ui/     decides HOW it looks       (colours, fonts, sizes, images)
+
+    Performance:
+        - Fonts are created once in __init__.
+        - Sprites are loaded and scaled once (_sprite_cache).
+        - Each card face is drawn once to its own Surface and reused every
+          frame (_card_cache). If a card's stats change, its look changes, so
+          a new face is drawn automatically.
+    """
+    SHADOW_OFFSET = 7
+    CARD_PADDING = 12
+    HEADER_HEIGHT = 30
+    BORDER = 2
+    BORDER_RADIUS = 7
+    SPRITE_SIZE = 100
+
+    def __init__(self, screen) -> None:
         self.screen = screen
-        self.button = button
+        self.font_card = pygame.font.Font(None, 28)
+        self.font_small = pygame.font.Font(None, 22)
+        self.font_hud = pygame.font.Font(None, 30)
+        self.font_banner = pygame.font.Font(None, 72)
+        self._sprite_cache = {}
+        self._card_cache = {}
 
-    def draw_ui(self):
-        self.button.draw(self.screen)
+        # Pre-made overlay used to darken the board during the witching hour
+        self._night_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+        self._night_overlay.fill((*DARK_PURPLE, 140))
 
-    def draw_stack(self, stack) -> None:
-        """
-        Calls the draw_card() method to render the card stacks.
-        """
-        if stack.cards:
-            for i, card in enumerate(stack.cards):
-                if card in stack.cards:
-                    card.x = stack.x
-                    card.y = stack.y + (i * 30)
-                    card.update_rect()
-                self.draw_card(card)
+    # =====================================================================
+    # Board
+    # =====================================================================
+    def draw_board(self, board, clock=None) -> None:
+        """Draw the background, every stack and their progress bars."""
+        self.screen.fill(BG_COLOUR)
+        if clock and clock.is_witching_hour:
+            self.screen.blit(self._night_overlay, (0, 0))
 
-    def draw_card(self, card: Card) -> None:
-        """
-        Renders the card template on the screen using the card's details.
-        """
-        # Original rendering logic below
-        border = 2
-        offset = 12
-        border_radius = 7
-        card_colour = card.colour
-        header_color = (0, 0, 0, 180)  # Black with transparency
-        shadow_colour = (0, 0, 0, 100)
-        rect_width = 150
-        rect_height = rect_width * 1.4
-        x, y = card.x, card.y
-        header_font = pygame.font.Font(None, 28)
-        stat_font = header_font
+        for stack in board.stacks:
+            self.draw_stack(stack, lifted=stack is board.dragging)
 
-        # Create shadow
-        shadow_rect = pygame.Rect(x + 7, y + 7, rect_width, rect_height)
-        shadow_surface = pygame.Surface((shadow_rect.width, shadow_rect.height), pygame.SRCALPHA)
-        pygame.draw.rect(shadow_surface, shadow_colour, shadow_surface.get_rect(), border_radius=border_radius)
-        self.screen.blit(shadow_surface, shadow_rect.topleft)
+    def draw_stack(self, stack, lifted: bool = False) -> None:
+        """Draw every card of a stack at the positions the Stack gives us."""
+        lift = -6 if lifted else 0            # held stacks float slightly
+        for i, card in enumerate(stack.cards):
+            x, y = stack.card_position(i)
+            self.draw_card(card, x, y + lift)
+        if stack.task:
+            self.draw_progress_bar(stack.x, stack.y + lift - 22, stack.task.progress, stack.task.recipe.name)
 
-        # Draw the card
-        pygame.draw.rect(self.screen, card_colour, (x, y, rect_width, rect_height), 0, border_radius)
+    def draw_progress_bar(self, x, y, progress: float, label: str = "") -> None:
+        width, height = CARD_WIDTH, 18
+        pygame.draw.rect(self.screen, BLACK, (x, y, width, height), border_radius=4)
+        inner = int((width - 4) * progress)
+        if inner > 0:
+            pygame.draw.rect(self.screen, YELLOW, (x + 2, y + 2, inner, height - 4), border_radius=3)
+        if label:
+            centre = (x + width // 2, y + height // 2 + 1)
+            outline = self.font_small.render(label, True, BLACK)
+            for ox, oy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                self.screen.blit(outline, outline.get_rect(center=(centre[0] + ox, centre[1] + oy)))
+            text = self.font_small.render(label, True, WHITE)
+            self.screen.blit(text, text.get_rect(center=centre))
 
-        # Header and body sections
-        header_surface = pygame.Surface((rect_width - 2 * offset, rect_height - 2 * offset), pygame.SRCALPHA)
-        header_surface.fill(header_color)
-        self.screen.blit(header_surface, (x + offset, y + offset))
+    # =====================================================================
+    # Cards
+    # =====================================================================
+    def draw_card(self, card, x, y) -> None:
+        """Draw `card` with its top-left corner at (x, y)."""
+        surface = self._get_card_surface(card)
+        self.screen.blit(surface, (x, y))
 
-        # Draw the body
-        xx = x + offset + border
-        yy = y + border + offset + 30
-        wwidth = rect_width - 2 * offset - 2 * border
-        hheight = rect_height - 2 * offset - 2 * border - 30
-        pygame.draw.rect(self.screen, card_colour, (xx, yy, wwidth, hheight))
-        
-        # try:
-        #     image = pygame.image.load(f"assets/sprites/{card.sprite}").convert_alpha()
-        #     scaled_image = pygame.transform.scale(image, (100, 100))
-        #     self.screen.blit(scaled_image, (x + rect_width//2 - 50, y + rect_height//2 - 50))
-        # except pygame.error as e:
-        #     print(f"Error loading image: {e}")
+    def _card_key(self, card) -> tuple:
+        """Everything that affects how a card looks. Same key = same picture."""
+        return (card.name, card.sprite, card.colour, card.value, card.hp, card.atk, card.shield)
 
-        # Render sprite image
-        if card.sprite not in self._sprite_cache:
-            try:
-                image = pygame.image.load(f"assets/sprites/{card.sprite}").convert_alpha()
-                self._sprite_cache[card.sprite] = image
-            except Exception as e:
-                print(f"Error loading image: {e}")
-                image = None
+    def _get_card_surface(self, card) -> pygame.Surface:
+        key = self._card_key(card)
+        if key not in self._card_cache:
+            self._card_cache[key] = self._build_card_surface(card)
+        return self._card_cache[key]
+
+    def _build_card_surface(self, card) -> pygame.Surface:
+        """Draw a card face (with shadow) onto its own transparent Surface."""
+        w, h = CARD_WIDTH, CARD_HEIGHT
+        pad, border, header_h, radius = self.CARD_PADDING, self.BORDER, self.HEADER_HEIGHT, self.BORDER_RADIUS
+        surface = pygame.Surface((w + self.SHADOW_OFFSET, h + self.SHADOW_OFFSET), pygame.SRCALPHA)
+
+        # Shadow
+        shadow = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(shadow, (0, 0, 0, 100), shadow.get_rect(), border_radius=radius)
+        surface.blit(shadow, (self.SHADOW_OFFSET, self.SHADOW_OFFSET))
+
+        # Card body
+        pygame.draw.rect(surface, card.colour, (0, 0, w, h), 0, radius)
+
+        # Dark frame (header + border)
+        frame = pygame.Surface((w - 2 * pad, h - 2 * pad), pygame.SRCALPHA)
+        frame.fill((0, 0, 0, 180))
+        surface.blit(frame, (pad, pad))
+
+        # Inner body
+        pygame.draw.rect(surface, card.colour, (pad + border, pad + border + header_h,
+                                                w - 2 * pad - 2 * border, h - 2 * pad - 2 * border - header_h))
+
+        # Sprite (or a placeholder letter if the card has no image)
+        sprite = self._get_sprite(card.sprite)
+        centre = (w // 2, h // 2)
+        if sprite:
+            surface.blit(sprite, sprite.get_rect(center=centre))
         else:
-            image = self._sprite_cache[card.sprite]
+            pygame.draw.circle(surface, (0, 0, 0, 90), centre, 36)
+            letter = self.font_banner.render(card.name[:1], True, WHITE)
+            surface.blit(letter, letter.get_rect(center=(centre[0], centre[1] + 2)))
 
-        if image:
-            scaled_image = pygame.transform.scale(image, (100, 100))
-            self.screen.blit(scaled_image, (x + rect_width//2 - 50, y + rect_height//2 - 50))
+        # Name
+        name = self.font_card.render(card.name, True, WHITE)
+        surface.blit(name, name.get_rect(center=(w // 2, pad + header_h // 2 + 1)))
 
-        # Card name
-        text_surface = header_font.render(card.name, True, (255, 255, 255))
-        text_width, text_height = header_font.size(card.name)
-        text_x = x + offset + (rect_width - 2 * offset - text_width) // 2
-        text_y = y + offset + (30 - text_height) // 2
-        self.screen.blit(text_surface, (text_x, text_y + 1))
-
-        # Atk/Value Text
-        if card.value == -1:
-            av_text = stat_font.render(str(card.atk), True, (255, 255, 255))
+        # Bottom stats: value (resources) or attack (units) on the left, HP on the right
+        bottom_y = h - pad - border - self.font_card.get_height() - 5
+        if card.value != -1:
+            left = self.font_card.render(str(card.value), True, WHITE)
+        elif card.hp != -1:
+            left = self.font_card.render(str(card.atk), True, WHITE)
         else:
-            av_text = stat_font.render(str(card.value), True, (255, 255, 255))
-        left_x = x + offset + border + 5
-        bottom_y = y + rect_height - offset - border - stat_font.get_height() - 5
-        self.screen.blit(av_text, (left_x, bottom_y))
-
-        # HP display
+            left = None
+        if left:
+            surface.blit(left, (pad + border + 5, bottom_y))
         if card.hp != -1:
-            hp_text = stat_font.render(str(card.hp), True, (255, 255, 255))
-            right_x = x + rect_width - offset - border - hp_text.get_width() - 5
-            self.screen.blit(hp_text, (right_x, bottom_y))
+            hp = self.font_card.render(str(card.hp), True, WHITE)
+            surface.blit(hp, (w - pad - border - hp.get_width() - 5, bottom_y))
 
-        # Shield display
+        # Shield (top right)
         if card.shield > 0:
-            shield_text = stat_font.render(str(card.shield), True, (255, 255, 255))
-            shield_text_x = x + rect_width - offset - border - shield_text.get_width() - 5
-            shield_text_y = y + offset + 5
-            self.screen.blit(shield_text, (shield_text_x, shield_text_y))
+            shield = self.font_card.render(str(card.shield), True, WHITE)
+            surface.blit(shield, (w - pad - border - shield.get_width() - 5, pad + 5))
+
+        return surface
+
+    def _get_sprite(self, sprite_name):
+        """Load + scale a sprite once. Returns None if there is no image."""
+        if not sprite_name:
+            return None
+        if sprite_name not in self._sprite_cache:
+            try:
+                image = pygame.image.load(os.path.join(ASSET_DIR, "sprites", sprite_name)).convert_alpha()
+                image = pygame.transform.smoothscale(image, (self.SPRITE_SIZE, self.SPRITE_SIZE))
+            except (pygame.error, FileNotFoundError) as e:
+                print(f"Error loading image '{sprite_name}': {e}")
+                image = None                  # cache the failure so we don't retry every frame
+            self._sprite_cache[sprite_name] = image
+        return self._sprite_cache[sprite_name]
+
+    # =====================================================================
+    # HUD
+    # =====================================================================
+    def draw_hud(self, clock) -> None:
+        """Top bar: day number, phase, day progress, speed / pause."""
+        width = self.screen.get_width()
+        pygame.draw.rect(self.screen, DARK_PURPLE, (0, 0, width, HUD_HEIGHT))
+
+        # Day + phase
+        phase_colour = PURPLE if clock.is_witching_hour else YELLOW
+        day_text = self.font_hud.render(f"Day {clock.day}", True, WHITE)
+        phase_text = self.font_hud.render(clock.phase, True, phase_colour)
+        self.screen.blit(day_text, (15, 11))
+        self.screen.blit(phase_text, (15 + day_text.get_width() + 15, 11))
+
+        # Day progress bar, with the witching hour section shaded purple
+        bar_x, bar_y, bar_w, bar_h = 300, 12, 500, 16
+        witching_x = bar_x + int(bar_w * clock.witching_hour_start)
+        pygame.draw.rect(self.screen, (70, 60, 40), (bar_x, bar_y, bar_w, bar_h), border_radius=4)
+        pygame.draw.rect(self.screen, (60, 35, 90), (witching_x, bar_y, bar_x + bar_w - witching_x, bar_h),
+                         border_top_right_radius=4, border_bottom_right_radius=4)
+        marker_x = bar_x + int(bar_w * clock.day_progress)
+        pygame.draw.rect(self.screen, WHITE, (marker_x - 2, bar_y - 3, 4, bar_h + 6))
+
+        # Speed / pause + controls hint
+        status = "PAUSED" if clock.paused else f"Speed x{clock.speed}"
+        status_text = self.font_hud.render(status, True, RED if clock.paused else WHITE)
+        self.screen.blit(status_text, (830, 11))
+        hint = self.font_small.render("Space: pause   1/2/3: speed", True, (190, 180, 200))
+        self.screen.blit(hint, (width - hint.get_width() - 15, 13))
+
+    def draw_banner(self, text: str, alpha: int = 255) -> None:
+        """Big centred message, e.g. 'Day 2' or 'The Witching Hour'."""
+        label = self.font_banner.render(text, True, WHITE)
+        label.set_alpha(alpha)
+        backing = pygame.Surface((label.get_width() + 60, label.get_height() + 30), pygame.SRCALPHA)
+        backing.fill((0, 0, 0, int(140 * alpha / 255)))
+        rect = backing.get_rect(center=(self.screen.get_width() // 2, self.screen.get_height() // 2 - 100))
+        self.screen.blit(backing, rect)
+        self.screen.blit(label, label.get_rect(center=rect.center))

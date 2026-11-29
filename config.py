@@ -3,7 +3,20 @@ SCREEN_HEIGHT = 800
 ARENA_WIDTH = 1200
 ARENA_HEIGHT = 720
 FPS = 120
-DAY_DURATION = 60
+
+# Card / stack layout (shared by logic and rendering so they always agree)
+CARD_WIDTH = 150
+CARD_HEIGHT = 210
+STACK_OFFSET = 30           # Vertical gap between cards in a stack
+SNAP_DISTANCE = 100         # How close a dropped stack must be to join another stack
+
+# Time
+DAY_DURATION = 60           # Length of one full day in seconds (at 1x speed)
+WITCHING_HOUR_START = 0.75  # Fraction of the day when the witching hour begins
+GAME_SPEEDS = (1, 2, 3)     # Speed multipliers selectable with keys 1, 2, 3
+
+# HUD
+HUD_HEIGHT = 40
 
 # Colours I like to use
 LIGHT_GREEN = (0, 255, 143)

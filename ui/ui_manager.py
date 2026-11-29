@@ -37,6 +37,9 @@ class Button:
         self.rect = pygame.Rect(x, y, width, height)                      # Button's position and size
         self.action = action                                              # Function to execute when clicked
         self._font_cache = {}
+        self.is_hovered = False
+        self.is_pressed = False
+        self._was_clicked = False
         self.t_normal = t_normal if t_normal else (255, 255, 255)         # Default normal color
         self.t_hover = t_hover if t_hover else (170, 170, 170)            # Default hover color
         self.t_pressed = t_pressed if t_pressed else (100, 100, 100)      # Default pressed color
