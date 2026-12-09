@@ -15,6 +15,10 @@ DAY_DURATION = 60           # Length of one full day in seconds (at 1x speed)
 WITCHING_HOUR_START = 0.75  # Fraction of the day when the witching hour begins
 GAME_SPEEDS = (1, 2, 3)     # Speed multipliers selectable with keys 1, 2, 3
 
+# Combat
+WITCHING_HOUR_ENEMY_POWER = 2   # Enemy damage multiplier during the witching hour
+HIT_FLASH_TIME = 0.3            # Seconds a card flashes red after being hit
+
 # HUD
 HUD_HEIGHT = 40
 

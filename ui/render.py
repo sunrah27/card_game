@@ -42,6 +42,10 @@ class Render:
         self._night_overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
         self._night_overlay.fill((*DARK_PURPLE, 140))
 
+        # Pre-made red card shape used to flash a card when it gets hit
+        self._hit_overlay = pygame.Surface((CARD_WIDTH, CARD_HEIGHT), pygame.SRCALPHA)
+        pygame.draw.rect(self._hit_overlay, (255, 0, 0, 255), self._hit_overlay.get_rect(), border_radius=self.BORDER_RADIUS)
+
     # =====================================================================
     # Board
     # =====================================================================
@@ -60,15 +64,37 @@ class Render:
         for i, card in enumerate(stack.cards):
             x, y = stack.card_position(i)
             self.draw_card(card, x, y + lift)
-        if stack.task:
+            if stack.combat and card.can_fight:
+                self.draw_attack_timer(x, y + lift, stack.combat.progress(card), card.is_hostile)
+            if card.hit_timer > 0:
+                self.draw_hit_flash(x, y + lift, card.hit_timer / HIT_FLASH_TIME)
+
+        if stack.combat:
+            self.draw_progress_bar(stack.x, stack.y + lift - 22, 1.0, "Fighting!", fill=RED)
+        elif stack.task:
             self.draw_progress_bar(stack.x, stack.y + lift - 22, stack.task.progress, stack.task.recipe.name)
 
-    def draw_progress_bar(self, x, y, progress: float, label: str = "") -> None:
+    def draw_attack_timer(self, x, y, progress: float, hostile: bool) -> None:
+        """Thin bar in the card's top edge (the part still visible inside a stack)."""
+        bar_x, bar_y = x + self.CARD_PADDING, y + 3
+        bar_w, bar_h = CARD_WIDTH - 2 * self.CARD_PADDING, 6
+        pygame.draw.rect(self.screen, BLACK, (bar_x, bar_y, bar_w, bar_h), border_radius=3)
+        inner = int((bar_w - 2) * progress)
+        if inner > 0:
+            colour = RED if hostile else WHITE
+            pygame.draw.rect(self.screen, colour, (bar_x + 1, bar_y + 1, inner, bar_h - 2), border_radius=2)
+
+    def draw_hit_flash(self, x, y, strength: float) -> None:
+        """Red tint over a card. strength goes 1.0 -> 0.0 as the flash fades."""
+        self._hit_overlay.set_alpha(int(150 * strength))
+        self.screen.blit(self._hit_overlay, (x, y))
+
+    def draw_progress_bar(self, x, y, progress: float, label: str = "", fill: tuple = YELLOW) -> None:
         width, height = CARD_WIDTH, 18
         pygame.draw.rect(self.screen, BLACK, (x, y, width, height), border_radius=4)
         inner = int((width - 4) * progress)
         if inner > 0:
-            pygame.draw.rect(self.screen, YELLOW, (x + 2, y + 2, inner, height - 4), border_radius=3)
+            pygame.draw.rect(self.screen, fill, (x + 2, y + 2, inner, height - 4), border_radius=3)
         if label:
             centre = (x + width // 2, y + height // 2 + 1)
             outline = self.font_small.render(label, True, BLACK)
@@ -198,12 +224,19 @@ class Render:
         hint = self.font_small.render("Space: pause   1/2/3: speed", True, (190, 180, 200))
         self.screen.blit(hint, (width - hint.get_width() - 15, 13))
 
-    def draw_banner(self, text: str, alpha: int = 255) -> None:
-        """Big centred message, e.g. 'Day 2' or 'The Witching Hour'."""
+    def draw_banner(self, text: str, alpha: int = 255, subtext: str = None) -> None:
+        """Big centred message, e.g. 'Day 2' or 'The Witching Hour', with optional smaller line below."""
         label = self.font_banner.render(text, True, WHITE)
         label.set_alpha(alpha)
-        backing = pygame.Surface((label.get_width() + 60, label.get_height() + 30), pygame.SRCALPHA)
+        sub = self.font_hud.render(subtext, True, WHITE) if subtext else None
+        width = max(label.get_width(), sub.get_width() if sub else 0) + 60
+        height = label.get_height() + 30 + (sub.get_height() + 10 if sub else 0)
+
+        backing = pygame.Surface((width, height), pygame.SRCALPHA)
         backing.fill((0, 0, 0, int(140 * alpha / 255)))
         rect = backing.get_rect(center=(self.screen.get_width() // 2, self.screen.get_height() // 2 - 100))
         self.screen.blit(backing, rect)
-        self.screen.blit(label, label.get_rect(center=rect.center))
+        self.screen.blit(label, label.get_rect(midtop=(rect.centerx, rect.top + 15)))
+        if sub:
+            sub.set_alpha(alpha)
+            self.screen.blit(sub, sub.get_rect(midbottom=(rect.centerx, rect.bottom - 12)))

@@ -23,20 +23,25 @@ class GameplayScreen:
         self.screen = screen
         self.game_state_manager = game_state_manager
 
-        self.board = Board()
-        self.clock = GameClock()
         self.renderer = Render(self.screen)
-
-        # Things that happen at certain times of day
-        self.clock.on("witching_hour", self.on_witching_hour)
-        self.clock.on("new_day", self.on_new_day)
 
         # UI
         self.add_card_button = Button("Add Card", 0, SCREEN_HEIGHT - 100, 150, 100, self.add_card,
                                       bg_normal=(255, 0, 0, 255), bg_hover=(150, 0, 0, 255), bg_pressed=(150, 0, 0, 255))
+        self.new_game()
+
+    def new_game(self):
+        """Start (or restart) a game with a fresh board and clock."""
+        self.board = Board()
         self.board.blocked_areas.append(tuple(self.add_card_button.rect))
+        self.clock = GameClock()
+        self.game_over = False
         self.banner_text = None
         self.banner_timer = 0.0
+
+        # Things that happen at certain times of day
+        self.clock.on("witching_hour", self.on_witching_hour)
+        self.clock.on("new_day", self.on_new_day)
 
         self.setup_game()
 
@@ -63,6 +68,12 @@ class GameplayScreen:
 
     # ---------- Input ----------
     def handle_input(self, events):
+        if self.game_over:
+            for event in events:
+                if event.type == pygame.KEYDOWN and event.key == pygame.K_r:
+                    self.new_game()
+            return
+
         self.add_card_button.update()
 
         for event in events:
@@ -90,7 +101,13 @@ class GameplayScreen:
     def update(self, dt):
         """dt = real seconds since the last frame."""
         game_dt = self.clock.update(dt)
-        self.board.update(game_dt)
+        enemy_power = WITCHING_HOUR_ENEMY_POWER if self.clock.is_witching_hour else 1
+        self.board.update(game_dt, enemy_power)
+
+        if not self.game_over and not self.board.has_units():
+            self.game_over = True
+            self.clock.paused = True
+            self.board.drop()
 
         if self.banner_timer > 0:
             self.banner_timer -= dt
@@ -101,7 +118,9 @@ class GameplayScreen:
         self.renderer.draw_hud(self.clock)
         self.add_card_button.render(self.screen)
 
-        if self.banner_timer > 0 and self.banner_text:
+        if self.game_over:
+            self.renderer.draw_banner("Your coven has fallen", subtext=f"You survived until day {self.clock.day}  -  press R to start again")
+        elif self.banner_timer > 0 and self.banner_text:
             fade = min(1.0, self.banner_timer / 0.5)      # fade out in the last half second
             self.renderer.draw_banner(self.banner_text, int(255 * fade))
 

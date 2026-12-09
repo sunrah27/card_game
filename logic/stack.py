@@ -15,12 +15,14 @@ class Stack:
         y (float): The y-coordinate of the stack's top-left corner.
         cards (list[Card]): The cards in the stack, top card first.
         task (Task | None): The timed recipe this stack is currently working on.
+        combat (Combat | None): The fight happening in this stack, if any.
     """
     def __init__(self, x, y, cards=None):
         self.x = x
         self.y = y
         self.cards = cards if cards else []
         self.task = None
+        self.combat = None
 
     def __iter__(self):
         return iter(self.cards)

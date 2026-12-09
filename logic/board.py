@@ -3,6 +3,7 @@ from logic.stack import Stack
 from logic.card import Card
 from logic.card_library import create_card
 from logic.recipe import Task, find_recipe
+from logic.combat import Combat
 from config import CARD_WIDTH, CARD_HEIGHT, SNAP_DISTANCE, SCREEN_WIDTH, SCREEN_HEIGHT, HUD_HEIGHT
 
 
@@ -55,6 +56,8 @@ class Board:
             index = stack.get_clicked_card_index(mouse_pos)
             if index == -1:
                 continue
+            if any(card.is_hostile for card in stack.cards[index:]):
+                return False                         # enemies can't be picked up
             self.dragging = stack.split(index)
             self._drag_offset = (mouse_pos[0] - self.dragging.x, mouse_pos[1] - self.dragging.y)
             self.stacks.append(self.dragging)        # held stack is drawn on top
@@ -79,17 +82,55 @@ class Board:
             self._clamp(self.dragging)
         self.dragging = None
 
+    # ---------- Queries ----------
+    def has_units(self) -> bool:
+        """True while the player still has at least one unit that can fight."""
+        return any(card.can_fight and not card.is_hostile
+                   for stack in self.stacks for card in stack.cards)
+
     # ---------- Time ----------
-    def update(self, game_dt: float):
+    def update(self, game_dt: float, enemy_power: float = 1):
         """
         Advance everything that depends on time by `game_dt` game seconds.
         Called once per frame by the gameplay screen with time from the GameClock.
+
+        Each stack is either fighting (unit + hostile) or working on a recipe.
+        Fights take priority, so a stack under attack stops producing.
         """
         for stack in list(self.stacks):
+            for card in stack.cards:                  # count down hit flashes
+                if card.hit_timer > 0:
+                    card.hit_timer = max(card.hit_timer - game_dt, 0.0)
+
             if stack is self.dragging:
                 continue                              # no progress while held
-            self._update_task(stack, game_dt)
+
+            if Combat.is_fight(stack.cards):
+                stack.task = None
+                self._update_combat(stack, game_dt, enemy_power)
+            else:
+                stack.combat = None                   # fight over / retreated
+                self._update_task(stack, game_dt)
         self._remove_empty_stacks()
+
+    def _update_combat(self, stack: Stack, game_dt: float, enemy_power: float):
+        if stack.combat is None:
+            stack.combat = Combat()
+            print(f"Fight started: {', '.join(c.name for c in stack.cards)}")
+
+        for card in stack.combat.update(stack.cards, game_dt, enemy_power):
+            self._kill(stack, card)
+
+        if not Combat.is_fight(stack.cards):
+            stack.combat = None
+            print("Fight over")
+
+    def _kill(self, stack: Stack, card: Card):
+        """Remove a dead card and drop its loot next to the stack."""
+        print(f"{card.name} died")
+        stack.remove_card(card)
+        for key in card.loot:
+            self.spawn_card(create_card(key), near=(stack.x, stack.y))
 
     def _update_task(self, stack: Stack, game_dt: float):
         recipe = find_recipe(stack.cards)
